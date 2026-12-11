@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>R8:18 | Lector de códigos</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #fff8fb;
+      color: #493b43;
+      text-align: center;
+      padding: 24px;
+    }
+    h1 { color: #b87998; }
+    video {
+      width: 100%;
+      max-width: 480px;
+      border-radius: 14px;
+      background: #222;
+    }
+    button {
+      background: #b87998;
+      color: white;
+      border: 0;
+      border-radius: 9px;
+      padding: 13px 20px;
+      margin: 8px;
+      font-size: 16px;
+    }
+    #status { margin: 18px 0; }
+  </style>
+</head>
+<body>
+  <h1>R8:18</h1>
+  <p>Lector de códigos de barras</p>
+
+  <video id="video" autoplay muted playsinline></video>
+  <p id="status">Pulsa el botón para activar la cámara.</p>
+  <button id="start">Activar cámara</button>
+  <button id="stop">Detener</button>
+
+  <script>
+    const video = document.getElementById('video');
+    const status = document.getElementById('status');
+    let stream = null;
+    let detector = null;
+    let running = false;
+
+    document.getElementById('start').onclick = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('El navegador no permite acceder a la cámara.');
+        }
+        if (!('BarcodeDetector' in window)) {
+          throw new Error('Este navegador no tiene lector de códigos integrado.');
+        }
+
+        const formats = await BarcodeDetector.getSupportedFormats();
+        const allowed = ['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
+        detector = new BarcodeDetector({
+          formats: allowed.filter(x => formats.includes(x))
+        });
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+
+        video.srcObject = stream;
+        await video.play();
+        running = true;
+        status.textContent = 'Cámara activa. Enfoca el código de barras.';
+        scan();
+      } catch (error) {
+        status.textContent = error.message || 'No se pudo activar la cámara.';
+      }
+    };
+
+    async function scan() {
+      if (!running || !detector) return;
+      try {
+        const results = await detector.detect(video);
+        if (results.length) {
+          const code = results[0].rawValue;
+          status.textContent = 'Código detectado: ' + code;
+
+          if (window.opener && !window.opener.closed) {
+            window.opener.postMessage({
+              type: 'R818_BARCODE',
+              code: code
+            }, '*');
+            stopCamera();
+            return;
+          }
+        }
+      } catch (e) {}
+      if (running) requestAnimationFrame(scan);
+    }
+
+    function stopCamera() {
+      running = false;
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+    }
+
+    document.getElementById('stop').onclick = stopCamera;
+    window.addEventListener('beforeunload', stopCamera);
+  </script>
+</body>
+</html>
